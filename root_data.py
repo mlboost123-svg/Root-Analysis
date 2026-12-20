@@ -11,6 +11,9 @@ if not token:
 headers = {"authorization": f"Token {token}"}
 url = "https://rootleague.pliskin.dev/api/match/"
 
+# If matches.csv exists and is not empty, load it and check for the
+# latest modified date. 
+# Otherwise, initialize an empty DataFrame and set latest_modified to None.
 csv_path = "matches.csv"
 if os.path.exists(csv_path) and os.path.getsize(csv_path) > 0:
     cached_matches = pd.read_csv(csv_path)
@@ -28,12 +31,15 @@ else:
 matches = []
 
 session = requests.Session()
-
+#setting params for the request, including limit and date_modified 
+# if applicable
 rate_limited = False
 request_params = {"limit": 100}
 if latest_modified is not None:
     request_params["date_modified__gte"] = latest_modified.isoformat()
 
+# data is downloaded in a loop until there are no more pages or
+# until the server rate limits the requests
 try:
     while url:
         print("downloading", url)
@@ -50,7 +56,7 @@ try:
         url = data["next"]
         if url:
             time.sleep(1)
-
+# If an error occurs
 except requests.exceptions.HTTPError as error:
     if error.response is None or error.response.status_code != 429:
         raise
@@ -59,7 +65,10 @@ except requests.exceptions.HTTPError as error:
 
 if rate_limited:
     print("Download stopped early. Run the script again to retry.")
-else:
+    
+# Concatenate the new matches with the cached matches, remove duplicates,
+# and save to CSV
+else: 
     if matches:
         new_matches = pd.json_normalize(matches)
         all_matches = pd.concat(

@@ -1,3 +1,4 @@
+import ast
 import requests
 import pandas as pd
 import time
@@ -10,6 +11,42 @@ if not token:
 
 headers = {"authorization": f"Token {token}"}
 url = "https://rootleague.pliskin.dev/api/match/"
+
+# Function to export matches and participants to CSV files for Power BI
+def export_power_bi_tables(all_matches):
+    match_table = all_matches.drop(columns=["participants"], errors="ignore")
+    match_table = match_table.rename(columns={"id": "match_id"})
+    if "match_id" not in match_table.columns:
+        match_table.insert(0, "match_id", pd.Series(dtype="int64"))
+
+    participant_rows = []
+    for _, match in all_matches.iterrows():
+        participants = match.get("participants", [])
+        if isinstance(participants, str):
+            participants = ast.literal_eval(participants)
+        if participants is None or (
+            pd.api.types.is_scalar(participants) and pd.isna(participants)
+        ):
+            participants = []
+        if not isinstance(participants, list):
+            raise TypeError("Match participants must be a list.")
+
+        for participant in participants:
+            if not isinstance(participant, dict):
+                raise TypeError("Each match participant must be a dictionary.")
+            participant_row = {"match_id": match["id"], **participant}
+            if "id" in participant_row:
+                participant_row["participant_id"] = participant_row.pop("id")
+            participant_rows.append(participant_row)
+
+    participant_table = pd.DataFrame(participant_rows)
+    if "match_id" not in participant_table.columns:
+        participant_table["match_id"] = pd.Series(dtype="int64")
+    if "participant_id" not in participant_table.columns:
+        participant_table["participant_id"] = pd.Series(dtype="int64")
+    participant_table.to_csv("participants_powerbi.csv", index=False)
+    match_table.to_csv("matches_powerbi.csv", index=False)
+
 
 # If matches.csv exists and is not empty, load it and check for the
 # latest modified date. 
@@ -80,5 +117,8 @@ else:
         print("New matches added:", len(new_matches))
         print("total matches in cache:", len(all_matches))
     else:
+        all_matches = cached_matches
         print("No new or modified matches found.")
         print("total matches in cache:", len(cached_matches))
+    export_power_bi_tables(all_matches)
+    print("Power BI tables written: matches_powerbi.csv, participants_powerbi.csv")
